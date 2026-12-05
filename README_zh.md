@@ -20,7 +20,7 @@
 
 | 组件 | 基础与职责 |
 | :--- | :--- |
-| **图形化游戏启动与注入器**（`native/xrbench_launcher.cpp` → `XRBench.exe`） | 类似 UEVRDeluxe 的无控制台原生 Win32 + GDI+ 桌面启动器：支持 **浅色 / 深色双主题实时切换**（默认跟随 Windows 11 系统主题）、自动提取游戏图标与实时运行/注入状态、**一键启动并自动注入 UEVR**、**启动后等进主菜单手动注入**、**全局热键 `Ctrl+Alt+U` 直接注入**、一键拉起独立预览器、一键切换 OpenXR 运行时与添加任意 `.exe` 游戏。 |
+| **图形化游戏启动与注入器**（`native/xrbench_launcher.cpp` → `XRBench.exe`） | 类似 UEVRDeluxe 的无控制台原生 Win32 + GDI+ 桌面启动器：支持 **浅色 / 深色双主题实时切换**（默认跟随 Windows 11 系统主题）、自动提取游戏图标与实时运行/注入状态、**一键启动并自动注入 UEVR**、**启动后等进主菜单手动注入**、**全局热键 `Ctrl+Alt+U` 直接注入**、**一键关闭游戏**、**取消注入 UEVR（倒计时取消 / 已注入时纯平无注入重启或彻底卸载）**、一键拉起独立预览器、一键切换 OpenXR 运行时与添加任意 `.exe` 游戏。 |
 | **OpenXR 模拟运行时**（`native/openxr_simulator` → `openxr_simulator.dll`） | 基于 `elliotttate/OpenXR-Simulator` 打跨进程双共享内存补丁（[openxr_simulator_outofproc.patch](native/openxr_simulator_outofproc.patch)）：隐藏进程内旧预览窗，将 **1920×1080 双眼并排 BGRA8 画面**写入 `Local\XRBenchFrameShmV1`，并从 `Local\XRBenchInputShmV1` 无锁读取外部 6DOF 头显与双 VR 手柄状态。 |
 | **独立跨进程预览器**（`native/xrbench_viewer.cpp` → `xrbench_viewer.exe`） | 自研原生 Win32 C++ 独立进程查看与控制器：Per-Monitor V2 高 DPI 自适应、离屏双缓冲零残影渲染、四角半透明快捷键浮窗、防卡中文输入法、后台驻留/弹出游戏窗口管理、DeskEarth 风格 Xbox 手柄、按游戏独立自定义键位设置窗与数据驱动游戏工具菜单。 |
 | **SteamVR / OpenVR 后端**（`xrbench/backends/steamvr_deskearth.py`） | 面向 OpenVR 与 Oculus（Revive）游戏，驱动 `Local\DesktopEarthVRSharedStateV1` 与 `IVRScreenshots_001`。 |
@@ -90,8 +90,9 @@ powershell -ExecutionPolicy Bypass -File native\activate_xrbench_runtime.ps1
 
 双击项目根目录的 **`XRBench.exe`**（零控制台黑框）：
 - 在左侧选择游戏（或点击 **`+ 添加游戏`** 选择任意 UE/VR 游戏 `.exe`）；
-- **自动模式**：点击 **「启动游戏并自动注入 UEVR」**（自动拉起预览器 → 启动游戏 → 等待延迟 → 自动识别真实主进程并注入 UEVR）；
-- **手动等主菜单模式**：点击 **「启动游戏（等加载到主菜单后手动注入）」**，进入主菜单后点击 **「立即注入 UEVR」** 或直接按全局热键 **`Ctrl+Alt+U`**。
+- **自动模式**：点击 **「启动游戏并自动注入 UEVR」**（自动拉起预览器 → 启动游戏 → 等待延迟 → 自动识别真实主进程并注入 UEVR；倒计时中可随时点 **「取消自动注入」**）；
+- **手动等主菜单模式**：点击 **「启动游戏（等加载到主菜单后手动注入）」**，进入主菜单后点击 **「立即注入 UEVR」** 或直接按全局热键 **`Ctrl+Alt+U`**；
+- **关闭游戏 / 取消注入 UEVR**：游戏运行时可一键点击 **「关闭游戏」**（先发 `WM_CLOSE` 安全退出，超时自动清理残余游戏进程，绝不误杀 Epic 等启动器）；若游戏已注入 UEVR，注入按钮会自动变为 **「取消注入 UEVR（纯平重启 / 彻底卸载）」**，支持一键关闭并重启为纯平无注入模式（因 UEVR 深度挂钩 D3D12/引擎且无 `DLL_PROCESS_DETACH`，强行热卸载 DLL 会导致游戏崩溃；如只需临时暂停 VR 画面不退游戏，可在游戏内按 `Insert` 勾选 `Disable VR Entirely`）。
 
 也支持命令行自动化调试：
 

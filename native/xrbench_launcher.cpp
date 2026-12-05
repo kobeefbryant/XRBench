@@ -75,6 +75,7 @@ enum class HitId : int {
     BtnLaunchManual,
     BtnInjectNow,
     BtnOpenViewer,
+    BtnCloseGame,
     BtnCancel,
     ToggleViewer,
     DelayPill0,
@@ -445,6 +446,77 @@ BOOL CALLBACK RestoreMinimizedGameWinProc(HWND hwnd, LPARAM lp) {
         ctx->restored = true;
     }
     return TRUE;
+}
+
+std::vector<DWORD> FindAllPidsByName(const std::wstring& processName) {
+    std::vector<DWORD> out;
+    if (processName.empty()) return out;
+    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snap == INVALID_HANDLE_VALUE) return out;
+    PROCESSENTRY32W pe{};
+    pe.dwSize = sizeof(pe);
+    if (Process32FirstW(snap, &pe)) {
+        do {
+            if (EqualsNoCaseW(pe.szExeFile, processName)) {
+                out.push_back(pe.th32ProcessID);
+            }
+        } while (Process32NextW(snap, &pe));
+    }
+    CloseHandle(snap);
+    return out;
+}
+
+struct CloseWinCtx {
+    DWORD pid = 0;
+    int posted = 0;
+};
+
+BOOL CALLBACK PostCloseGameWinProc(HWND hwnd, LPARAM lp) {
+    auto* ctx = reinterpret_cast<CloseWinCtx*>(lp);
+    DWORD wpid = 0;
+    GetWindowThreadProcessId(hwnd, &wpid);
+    if (wpid == ctx->pid && GetWindow(hwnd, GW_OWNER) == nullptr) {
+        PostMessageW(hwnd, WM_CLOSE, 0, 0);
+        ++ctx->posted;
+    }
+    return TRUE;
+}
+
+bool CloseGameProcessesGracefully(const std::wstring& processName, int& closedCount, bool& forced) {
+    closedCount = 0;
+    forced = false;
+    auto pids = FindAllPidsByName(processName);
+    if (pids.empty()) return false;
+
+    // 1. Graceful WM_CLOSE first so UE4/games can save settings cleanly
+    for (DWORD pid : pids) {
+        CloseWinCtx ctx{pid, 0};
+        EnumWindows(PostCloseGameWinProc, reinterpret_cast<LPARAM>(&ctx));
+    }
+
+    // 2. Wait up to 2.5 seconds for graceful exit
+    for (int i = 0; i < 25; ++i) {
+        if (FindAllPidsByName(processName).empty()) {
+            closedCount = (int)pids.size();
+            return true;
+        }
+        Sleep(100);
+    }
+
+    // 3. Force-terminate any remaining matching game PIDs (never touches launchers like EpicGamesLauncher)
+    auto remain = FindAllPidsByName(processName);
+    for (DWORD pid : remain) {
+        HANDLE hp = OpenProcess(PROCESS_TERMINATE | SYNCHRONIZE, FALSE, pid);
+        if (hp) {
+            if (TerminateProcess(hp, 0)) {
+                WaitForSingleObject(hp, 2000);
+                forced = true;
+            }
+            CloseHandle(hp);
+        }
+    }
+    closedCount = (int)pids.size();
+    return FindAllPidsByName(processName).empty();
 }
 
 bool RestoreMinimizedGameWindows(DWORD pid) {
@@ -987,6 +1059,88 @@ struct LauncherApp {
         });
     }
 
+    void RunCloseGame() {
+        if (selectedIdx < 0 || selectedIdx >= (int)games.size()) return;
+        GameEntry g = games[selectedIdx];
+        if (FindMainGamePid(g.processName) == 0) {
+            PostLog((IsZh() ? L"当前没有运行中的 " : L"Not running: ") + g.processName, 2);
+            return;
+        }
+        StartWorker([this, g]() {
+            PostLog((IsZh() ? L"正在关闭游戏: " : L"Closing game: ") + g.processName + L" ...", 0);
+            int cnt = 0;
+            bool forced = false;
+            bool ok = CloseGameProcessesGracefully(g.processName, cnt, forced);
+            if (ok) {
+                PostLog((IsZh() ? L"已关闭游戏 (" : L"Closed game (") + std::to_wstring(cnt) +
+                        (IsZh() ? (forced ? L" 个进程，已强制结束残余进程)" : L" 个进程，已安全退出)")
+                                : (forced ? L" proc(s), force-terminated)" : L" proc(s), graceful)")),
+                        1);
+            } else {
+                PostLog(IsZh() ? L"部分游戏进程未能关闭，请检查是否需要管理员权限"
+                               : L"Some game processes could not be terminated (check elevation)",
+                        3);
+            }
+        });
+    }
+
+    void RunUninjectUevr() {
+        if (selectedIdx < 0 || selectedIdx >= (int)games.size()) return;
+        GameEntry g = games[selectedIdx];
+        DWORD pid = FindMainGamePid(g.processName);
+        if (pid == 0) {
+            PostLog(IsZh() ? L"当前游戏未运行，无需取消注入" : L"Game is not running", 2);
+            return;
+        }
+        if (!IsModuleLoadedInPid(pid, L"UEVRBackend.dll")) {
+            PostLog(IsZh() ? L"当前游戏尚未注入 UEVR" : L"UEVR is not injected in this game", 0);
+            return;
+        }
+
+        const bool zh = IsZh();
+        const wchar_t* title = zh ? L"取消注入 UEVR" : L"Uninject UEVR";
+        const wchar_t* body = zh
+            ? L"说明：UEVR 注入后会深度接管 D3D12 与引擎钩子，不支持运行时热卸载 DLL（强行 FreeLibrary 会立即导致游戏崩溃）。\n\n"
+              L"• 若只想临时关闭 VR 画面而不退游戏：在游戏内按 Insert → 勾选「Disable VR Entirely」。\n"
+              L"• 若要彻底从内存卸载 UEVR，需关闭当前游戏进程。\n\n"
+              L"请选择操作：\n"
+              L"  [是(Y)]  关闭并重启为纯平游戏（不注入 UEVR）\n"
+              L"  [否(N)]  仅关闭游戏（彻底卸载 UEVR）\n"
+              L"  [取消]   保持当前状态不变"
+            : L"Note: UEVR hooks D3D12/engine internals without DLL_PROCESS_DETACH, so hot-ejecting UEVRBackend.dll via FreeLibrary crashes the game.\n\n"
+              L"• To pause VR without exiting: press Insert in-game and check 'Disable VR Entirely'.\n"
+              L"• To fully unload UEVR from memory, the game process must exit.\n\n"
+              L"Choose an action:\n"
+              L"  [Yes]     Close & relaunch game cleanly (no UEVR injection)\n"
+              L"  [No]      Close game only (unload UEVR completely)\n"
+              L"  [Cancel]  Keep running";
+
+        int ans = MessageBoxW(hwnd, body, title, MB_YESNOCANCEL | MB_ICONINFORMATION);
+        if (ans == IDCANCEL) return;
+        const bool relaunchClean = (ans == IDYES);
+
+        StartWorker([this, g, relaunchClean]() {
+            PostLog(IsZh() ? L"正在关闭已注入的游戏以彻底卸载 UEVR..." : L"Closing injected game to unload UEVR...", 0);
+            int cnt = 0;
+            bool forced = false;
+            bool ok = CloseGameProcessesGracefully(g.processName, cnt, forced);
+            if (!ok) {
+                PostLog(IsZh() ? L"关闭游戏失败，未能卸载 UEVR" : L"Failed to close game", 3);
+                return;
+            }
+            PostLog(IsZh() ? L"已彻底退出游戏并卸载 UEVRBackend.dll" : L"Game closed; UEVRBackend.dll unloaded", 1);
+            if (relaunchClean) {
+                Sleep(1500);
+                PostLog(IsZh() ? L"正在以纯平无注入模式重新启动游戏..." : L"Relaunching game cleanly without UEVR...", 0);
+                if (LaunchGameProcess(g)) {
+                    PostLog(IsZh() ? L"已启动纯平游戏（未注入 UEVR）；如需再次进 VR 可随时按 Ctrl+Alt+U"
+                                   : L"Clean flat game launched (no UEVR); press Ctrl+Alt+U anytime to re-inject",
+                            1);
+                }
+            }
+        });
+    }
+
     void SwitchOpenXrRuntime() {
         std::filesystem::path script;
         if (runtimeIsSimulator) {
@@ -1477,7 +1631,7 @@ struct LauncherApp {
                 by += S(50);
             }
 
-            // 3) Accent Button: Inject UEVR Now (Ctrl+Alt+U)
+            // 3) Accent Button: Inject UEVR Now (Ctrl+Alt+U) OR Uninject UEVR when already injected
             {
                 Gdiplus::RectF r(rx, by, rightW, S(42));
                 bool en = hasSel && selIsUevr && !busy;
@@ -1488,10 +1642,17 @@ struct LauncherApp {
                 Gdiplus::Color fill, bd, txtCol;
                 std::wstring lbl;
                 if (selInjected) {
-                    fill = dk ? Gdiplus::Color(255, 28, 22, 48) : Gdiplus::Color(255, 245, 243, 255);
-                    bd = dk ? Gdiplus::Color(180, 167, 139, 250) : Gdiplus::Color(180, 139, 92, 246);
-                    txtCol = colPurple;
-                    lbl = zh ? L"✓   UEVR 已注入（当前运行中）" : L"✓   UEVR Already Injected";
+                    if (dk) {
+                        fill = pr ? Gdiplus::Color(255, 58, 36, 20)
+                                  : (hv ? Gdiplus::Color(255, 68, 42, 22) : Gdiplus::Color(255, 48, 32, 18));
+                    } else {
+                        fill = pr ? Gdiplus::Color(255, 254, 243, 199)
+                                  : (hv ? Gdiplus::Color(255, 255, 247, 214) : Gdiplus::Color(255, 255, 251, 235));
+                    }
+                    bd = colAmber;
+                    txtCol = colAmber;
+                    lbl = zh ? L"↺   取消注入 UEVR（纯平重启 / 彻底卸载）"
+                             : L"↺   Uninject UEVR (Clean Restart / Unload)";
                 } else if (selRunning) {
                     if (dk) {
                         fill = pr ? Gdiplus::Color(255, 16, 62, 44) : (hv ? Gdiplus::Color(255, 20, 74, 52) : Gdiplus::Color(255, 14, 54, 38));
@@ -1516,33 +1677,45 @@ struct LauncherApp {
                              : L"⚡   Inject UEVR Now (Manual · Ctrl+Alt+U)";
                 }
                 FillRoundedRect(g, r, S(10), fill);
-                StrokeRoundedRect(g, r, S(10), bd, selRunning ? 1.5f : 1.0f);
+                StrokeRoundedRect(g, r, S(10), bd, (selRunning || selInjected) ? 1.5f : 1.0f);
                 Gdiplus::SolidBrush tb(txtCol);
                 g.DrawString(lbl.c_str(), -1, &fBodyBold, r, &sfCenter, &tb);
                 by += S(52);
             }
 
-            // 4) Bottom 2-column utility buttons: Open Viewer + Cancel Wait
+            // 4) Bottom 2-column utility buttons: Open Viewer + Close Game (or Cancel Wait when countdown active)
             {
                 float halfW = (rightW - S(10)) * 0.5f;
                 Gdiplus::RectF rView(rx, by, halfW, S(34));
-                Gdiplus::RectF rCanc(rx + halfW + S(10), by, halfW, S(34));
+                Gdiplus::RectF rRight(rx + halfW + S(10), by, halfW, S(34));
                 drawPillBtn(rView, zh ? L"打开独立预览器" : L"Open Viewer", HitId::BtnOpenViewer, true);
 
-                hitZones.push_back({HitId::BtnCancel, -1, rCanc, busy});
-                bool hv = busy && isHover(HitId::BtnCancel);
-                Gdiplus::Color cFill;
-                if (dk) {
-                    cFill = busy ? (hv ? Gdiplus::Color(255, 88, 28, 34) : Gdiplus::Color(255, 68, 22, 28))
-                                 : Gdiplus::Color(255, 16, 22, 32);
+                if (busy) {
+                    hitZones.push_back({HitId::BtnCancel, -1, rRight, true});
+                    bool hv = isHover(HitId::BtnCancel);
+                    Gdiplus::Color cFill = dk ? (hv ? Gdiplus::Color(255, 88, 28, 34) : Gdiplus::Color(255, 68, 22, 28))
+                                              : (hv ? Gdiplus::Color(255, 254, 226, 226) : Gdiplus::Color(255, 254, 242, 242));
+                    FillRoundedRect(g, rRight, S(8), cFill);
+                    StrokeRoundedRect(g, rRight, S(8), colRed, 1.2f);
+                    Gdiplus::SolidBrush ctb(colRed);
+                    g.DrawString(zh ? L"✕ 取消自动注入" : L"✕ Cancel Inject", -1, &fSmall, rRight, &sfCenter, &ctb);
                 } else {
-                    cFill = busy ? (hv ? Gdiplus::Color(255, 254, 226, 226) : Gdiplus::Color(255, 254, 242, 242))
-                                 : Gdiplus::Color(255, 241, 245, 249);
+                    bool canClose = hasSel && selRunning;
+                    hitZones.push_back({HitId::BtnCloseGame, -1, rRight, canClose});
+                    bool hv = canClose && isHover(HitId::BtnCloseGame);
+                    Gdiplus::Color cFill;
+                    if (dk) {
+                        cFill = canClose ? (hv ? Gdiplus::Color(255, 88, 28, 34) : Gdiplus::Color(255, 62, 20, 26))
+                                         : Gdiplus::Color(255, 16, 22, 32);
+                    } else {
+                        cFill = canClose ? (hv ? Gdiplus::Color(255, 254, 226, 226) : Gdiplus::Color(255, 254, 242, 242))
+                                         : Gdiplus::Color(255, 241, 245, 249);
+                    }
+                    FillRoundedRect(g, rRight, S(8), cFill);
+                    StrokeRoundedRect(g, rRight, S(8), canClose ? colRed : colBorder, canClose ? 1.2f : 1.0f);
+                    Gdiplus::SolidBrush ctb(canClose ? colRed : colTextMute);
+                    g.DrawString(zh ? L"■ 关闭游戏" : L"■ Close Game", -1, &fSmall, rRight, &sfCenter, &ctb);
                 }
-                FillRoundedRect(g, rCanc, S(8), cFill);
-                StrokeRoundedRect(g, rCanc, S(8), busy ? colRed : colBorder, 1.0f);
-                Gdiplus::SolidBrush ctb(busy ? colRed : colTextMute);
-                g.DrawString(zh ? L"取消等待" : L"Cancel Wait", -1, &fSmall, rCanc, &sfCenter, &ctb);
             }
 
             // ================= 3. BOTTOM TERMINAL LOG PANEL =================
@@ -1634,8 +1807,15 @@ struct LauncherApp {
             case HitId::BtnAddGame: AddCustomGameDialog(); break;
             case HitId::BtnLaunchAuto: RunLaunchAndAutoInject(); break;
             case HitId::BtnLaunchManual: RunLaunchManualWait(); break;
-            case HitId::BtnInjectNow: RunInjectNow(); break;
+            case HitId::BtnInjectNow:
+                if (selectedIdx >= 0 && selectedIdx < (int)games.size() && games[selectedIdx].uevrLoaded) {
+                    RunUninjectUevr();
+                } else {
+                    RunInjectNow();
+                }
+                break;
             case HitId::BtnOpenViewer: LaunchViewerIfNeeded(true); break;
+            case HitId::BtnCloseGame: RunCloseGame(); break;
             case HitId::BtnCancel: cancelRequested.store(true); break;
             case HitId::ToggleViewer:
                 autoOpenViewer = !autoOpenViewer;
