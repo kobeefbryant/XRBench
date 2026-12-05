@@ -1,0 +1,20 @@
+{
+  "paths": {
+    "openxr_sim_dir": "C:/Tools/OpenXR-Simulator-v1.5.0-win64",
+    "steamvr_dir": "C:/Program Files (x86)/Steam/steamapps/common/SteamVR",
+    "steam_config_dir": "C:/Program Files (x86)/Steam/config",
+    "uevr_easy_injector_dir": "C:/Program Files/Unreal VR Easy Injector/win-x64"
+  },
+  "profiles": {
+    "hogwarts_legacy_uevr": {
+      "vars": {
+        "HOGWARTS_DIR": "C:/Games/HogwartsLegacy"
+      }
+    },
+    "lone_echo_2": {
+      "vars": {
+        "LE2_DIR": "C:/Games/LoneEcho2"
+      }
+    }
+  }
+}

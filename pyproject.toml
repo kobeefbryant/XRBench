@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "xrbench"
+version = "0.2.0"
+description = "Headless VR testing, debugging, and stereo-inspection harness for OpenXR, OpenVR, Revive, and UEVR games"
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.10"
+dependencies = [
+    "psutil>=5.9",
+    "Pillow>=10.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=7.4"]
+
+[project.scripts]
+xrbench = "xrbench.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["xrbench*"]

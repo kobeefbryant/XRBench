@@ -1,0 +1,35 @@
+{
+  "name": "hogwarts_legacy_uevr",
+  "display_name": "Hogwarts Legacy (UEVR + OpenXR-Simulator)",
+  "backend": "openxr_sim",
+  "injector": "uevr",
+  "process_name": "HogwartsLegacy.exe",
+  "exe_path": "${HOGWARTS_DIR}/Phoenix/Binaries/Win64/HogwartsLegacy.exe",
+  "working_dir": "${HOGWARTS_DIR}/Phoenix/Binaries/Win64",
+  "vars": {
+    "HOGWARTS_DIR": "C:/Games/HogwartsLegacy"
+  },
+  "backend_options": {
+    "openxr_sim_dir": "${OPENXR_SIM_DIR}",
+    "headset_profile": "Quest 3",
+    "verbose": false
+  },
+  "injector_options": {
+    "uevr_backend_dll": "${HOGWARTS_DIR}/UEVRBackend.dll",
+    "openxr_loader_dll": "${HOGWARTS_DIR}/openxr_loader.dll",
+    "nullifier_dll": "${HOGWARTS_DIR}/UEVRPluginNullifier.dll",
+    "uevr_profile_dir": "${APPDATA}/UnrealVRMod/HogwartsLegacy",
+    "nullify_plugins": true,
+    "check_eosovh": true,
+    "inject_delay_sec": 12.0,
+    "epic_app_uri": "com.epicgames.launcher://apps/e97659b501af4e3981d5430dad170911%3A864c7bc2c2394f7dbd1b534aa068ff56%3Afa4240e57a3c46b39f169041b7811293?action=launch&silent=true"
+  },
+  "log_sources": {
+    "uevr_log": "${APPDATA}/UnrealVRMod/HogwartsLegacy/log.txt",
+    "uevr_config": "${APPDATA}/UnrealVRMod/HogwartsLegacy/config.txt",
+    "flicker_fixer": "${APPDATA}/UnrealVRMod/HogwartsLegacy/data/config__flicker_fixer.json",
+    "engine_ini": "${LOCALAPPDATA}/HogwartsLegacy/Saved/Config/WindowsNoEditor/Engine.ini",
+    "game_user_settings": "${LOCALAPPDATA}/HogwartsLegacy/Saved/Config/WindowsNoEditor/GameUserSettings.ini"
+  },
+  "notes": "For Epic Games version: either launch via Epic Launcher with XR_RUNTIME_JSON or activate OpenXR-Simulator, then run `xrbench inject -p hogwarts_legacy_uevr`. Run `xrbench doctor -p hogwarts_legacy_uevr` first to check EOSOVH status."
+}

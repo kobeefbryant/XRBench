@@ -1,0 +1,39 @@
+{
+  "game": "Generic UEVR Game Template",
+  "game_zh": "通用 UEVR 游戏适配模板",
+  "process": "YourGame-Win64-Shipping.exe",
+  "uevr_cmd_file": "%APPDATA%\\UnrealVRMod\\YourGame\\data\\xrbench_cmd.json",
+  "items": [
+    {
+      "label_zh": "关闭屏幕空间反射 (r.SSR.Quality=0)",
+      "label_en": "Disable Screen-Space Reflections (r.SSR.Quality=0)",
+      "cvar_name": "r.SSR.Quality",
+      "cvar_value": 0
+    },
+    {
+      "label_zh": "恢复屏幕空间反射 (r.SSR.Quality=3)",
+      "label_en": "Restore Screen-Space Reflections (r.SSR.Quality=3)",
+      "cvar_name": "r.SSR.Quality",
+      "cvar_value": 3
+    },
+    {
+      "separator": true
+    },
+    {
+      "label_zh": "关闭体积雾 (r.VolumetricFog=0)",
+      "label_en": "Disable Volumetric Fog (r.VolumetricFog=0)",
+      "cvar_name": "r.VolumetricFog",
+      "cvar_value": 0
+    },
+    {
+      "label_zh": "暂停游戏世界时间 (TimeDilation=0.001)",
+      "label_en": "Slow-Mo Freeze World (TimeDilation=0.001)",
+      "lua": "local gs=uevr.api:find_uobject('Class /Script/Engine.GameplayStatics'):get_class_default_object(); local w=uevr.api:get_engine().GameViewport.World; gs:SetGlobalTimeDilation(w, 0.001); return 'frozen'"
+    },
+    {
+      "label_zh": "恢复正常世界流速 (TimeDilation=1.0)",
+      "label_en": "Restore World Speed (TimeDilation=1.0)",
+      "lua": "local gs=uevr.api:find_uobject('Class /Script/Engine.GameplayStatics'):get_class_default_object(); local w=uevr.api:get_engine().GameViewport.World; gs:SetGlobalTimeDilation(w, 1.0); return 'normal'"
+    }
+  ]
+}

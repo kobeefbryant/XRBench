@@ -1,0 +1,27 @@
+{
+  "name": "generic_uevr",
+  "display_name": "Generic Unreal Engine Game (UEVR + OpenXR-Simulator)",
+  "backend": "openxr_sim",
+  "injector": "uevr",
+  "process_name": "Game-Win64-Shipping.exe",
+  "exe_path": "${GAME_EXE}",
+  "vars": {
+    "GAME_EXE": "C:/Games/YourUEGame/Game/Binaries/Win64/Game-Win64-Shipping.exe",
+    "UEVR_DIR": "${UEVR_EASY_INJECTOR_DIR}/UEVR/Praydog",
+    "UEVR_PROFILE_NAME": "Game-Win64-Shipping"
+  },
+  "backend_options": {
+    "openxr_sim_dir": "${OPENXR_SIM_DIR}",
+    "headset_profile": "Quest 3"
+  },
+  "injector_options": {
+    "uevr_backend_dll": "${UEVR_DIR}/UEVRBackend.dll",
+    "openxr_loader_dll": "${UEVR_DIR}/openxr_loader.dll",
+    "uevr_profile_dir": "${APPDATA}/UnrealVRMod/${UEVR_PROFILE_NAME}",
+    "inject_delay_sec": 5.0
+  },
+  "log_sources": {
+    "uevr_log": "${APPDATA}/UnrealVRMod/${UEVR_PROFILE_NAME}/log.txt",
+    "uevr_config": "${APPDATA}/UnrealVRMod/${UEVR_PROFILE_NAME}/config.txt"
+  }
+}

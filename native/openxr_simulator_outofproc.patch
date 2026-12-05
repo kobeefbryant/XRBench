@@ -1,0 +1,288 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 1b795a9..c6b5b40 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -47,7 +47,20 @@ add_library(openxr_simulator SHARED
+     src/preview_focus.h
+     src/command_epochs.h
+     src/ui_enhancements.h
++    src/xrbench_shm.h
+ )
++
++# Standalone Out-of-Process XRBench Viewer (decoupled GUI + 6DOF/Roll + Xbox Gamepad)
++add_executable(xrbench_viewer WIN32
++    src/xrbench_viewer.cpp
++    src/xrbench_shm.h
++    src/json.h
++)
++target_link_libraries(xrbench_viewer PRIVATE user32 gdi32 xinput)
++if(MSVC)
++    target_compile_options(xrbench_viewer PRIVATE /utf-8)
++    target_link_options(xrbench_viewer PRIVATE /ENTRY:mainCRTStartup)
++endif()
+ if(CMAKE_SIZEOF_VOID_P EQUAL 4)
+     target_sources(openxr_simulator PRIVATE openxr_simulator_x86.def)
+ endif()
+diff --git a/src/mcp_integration.h b/src/mcp_integration.h
+index 063da91..49e5e54 100644
+--- a/src/mcp_integration.h
++++ b/src/mcp_integration.h
+@@ -945,17 +945,27 @@ struct ControllerPoseCommand {
+     float posZ = -0.4f;
+     float yaw = 0.0f;      // Yaw offset relative to head
+     float pitch = -0.3f;   // Pitch offset relative to head
++    float roll = 0.0f;     // Roll offset relative to head
++    bool rollSet = false;
+     float trigger = 0.0f;  // 0.0-1.0 trigger value
+     bool triggerSet = false;
++    float grip = 0.0f;     // 0.0-1.0 grip value
++    bool gripSet = false;
++    float thumbstickX = 0.0f;
++    float thumbstickY = 0.0f;
++    bool thumbstickSet = false;
+     int  buttonA = -1;     // -1=unchanged, 0=released, 1=pressed
++    int  buttonB = -1;     // -1=unchanged, 0=released, 1=pressed
++    int  menu = -1;        // -1=unchanged, 0=released, 1=pressed
++    int  thumbstickClick = -1;
+ };
+ 
+ // Check for controller pose command from MCP
+-// File format: {"hand": 1, "posX": 0.2, "posY": -0.3, "posZ": -0.4, "yaw": 0, "pitch": -0.3, "trigger": 0.0}
++// File format: {"hand": 1, "posX": 0.2, "posY": -0.3, "posZ": -0.4, "yaw": 0, "pitch": -0.3, "roll": 0, "trigger": 0.0, "grip": 0.0, "thumbstickX": 0.0, "thumbstickY": 0.0, "buttonA": 0, "buttonB": 0, "menu": 0}
+ inline ControllerPoseCommand CheckControllerPoseCommand() {
+     ControllerPoseCommand cmd;
+     std::string cmdPath = GetSimulatorDataPath() + "\\controller_pose_command.json";
+-    char buf[512];
++    char buf[1024];
+     if (ReadPendingCommand(cmdPath.c_str(), buf, sizeof(buf))) {
+ 
+ 
+@@ -969,13 +979,28 @@ inline ControllerPoseCommand CheckControllerPoseCommand() {
+         cmd.posZ = o.number("posZ", -0.4f);
+         cmd.yaw = o.number("yaw", 0.0f);
+         cmd.pitch = o.number("pitch", -0.3f);
++        if (o.has("roll")) {
++            cmd.roll = o.number("roll", 0.0f);
++            cmd.rollSet = true;
++        }
+         cmd.trigger = o.number("trigger", -1.0f);
+         cmd.triggerSet = (cmd.trigger >= 0.0f);
+         if (!cmd.triggerSet) cmd.trigger = 0.0f;
++        cmd.grip = o.number("grip", -1.0f);
++        cmd.gripSet = (cmd.grip >= 0.0f);
++        if (!cmd.gripSet) cmd.grip = 0.0f;
++        if (o.has("thumbstickX") || o.has("thumbstickY")) {
++            cmd.thumbstickX = o.number("thumbstickX", 0.0f);
++            cmd.thumbstickY = o.number("thumbstickY", 0.0f);
++            cmd.thumbstickSet = true;
++        }
+         cmd.buttonA = o.number("buttonA", -1);
++        cmd.buttonB = o.number("buttonB", -1);
++        cmd.menu = o.number("menu", -1);
++        cmd.thumbstickClick = o.number("thumbstickClick", -1);
+ 
+-        McpLogf("Controller pose command: hand=%d pos(%.2f, %.2f, %.2f) yaw=%.2f pitch=%.2f trigger=%.1f",
+-                cmd.hand, cmd.posX, cmd.posY, cmd.posZ, cmd.yaw, cmd.pitch, cmd.trigger);
++        McpLogf("Controller pose command: hand=%d pos(%.2f, %.2f, %.2f) yaw=%.2f pitch=%.2f roll=%.2f trigger=%.1f grip=%.1f",
++                cmd.hand, cmd.posX, cmd.posY, cmd.posZ, cmd.yaw, cmd.pitch, cmd.roll, cmd.trigger, cmd.grip);
+     }
+     return cmd;
+ }
+diff --git a/src/runtime.cpp b/src/runtime.cpp
+index 298a824..fac2e91 100644
+--- a/src/runtime.cpp
++++ b/src/runtime.cpp
+@@ -26,6 +26,7 @@
+ #include "flicker_detector.h"
+ #include "frame_timeline.h"
+ #include "gpu_frame_timer.h"
++#include "xrbench_shm.h"
+ namespace {
+ // Per-frame timing feed for the frame-time viewer (shared memory, always on
+ // unless OPENXR_SIM_FRAME_TIMELINE=0).
+@@ -803,6 +804,7 @@ struct ControllerState {
+     XrVector3f posOffset;  // Offset from head position (in head-local space)
+     float yawOffset;       // Additional yaw relative to head
+     float pitchOffset;     // Additional pitch relative to head
++    float rollOffset;      // Additional roll relative to head
+     bool isTracking;       // Whether controller is "tracked"
+ 
+     // Input state for button/trigger emulation
+@@ -824,13 +826,13 @@ struct ControllerState {
+     float prevPitch;            // Previous pitch for angular velocity
+ };
+ static ControllerState g_leftController = {
+-    {-0.2f, -0.3f, -0.4f}, 0.0f, -0.3f, true,  // Position/orientation
++    {-0.2f, -0.3f, -0.4f}, 0.0f, -0.3f, 0.0f, true,  // Position/orientation
+     false, false, false, false, false, false,   // Button states
+     0.0f, 0.0f, {0.0f, 0.0f},                   // Analog values
+     {0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f}, 0.0f, 0.0f  // Velocity tracking
+ };
+ static ControllerState g_rightController = {
+-    {0.2f, -0.3f, -0.4f}, 0.0f, -0.3f, true,   // Position/orientation
++    {0.2f, -0.3f, -0.4f}, 0.0f, -0.3f, 0.0f, true,   // Position/orientation
+     false, false, false, false, false, false,   // Button states
+     0.0f, 0.0f, {0.0f, 0.0f},                   // Analog values
+     {0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f}, 0.0f, 0.0f  // Velocity tracking
+@@ -921,10 +923,11 @@ static void GetControllerPose(const ControllerState& ctrl, XrPosef* outPose) {
+         *outPose = ui_auto::g_pointer[hand].pose;
+         return;
+     }
+-    // Controller orientation = head orientation + controller offsets
++    // Controller orientation = head orientation + controller offsets (including roll)
+     float totalYaw = g_headYaw + ctrl.yawOffset;
+     float totalPitch = g_headPitch + ctrl.pitchOffset;
+-    outPose->orientation = QuatFromYawPitch(totalYaw, totalPitch);
++    float totalRoll = g_headRoll + ctrl.rollOffset;
++    outPose->orientation = QuatFromYawPitchRoll(totalYaw, totalPitch, totalRoll);
+ 
+     // Controller position = head position + rotated offset
+     // Rotate the offset by head yaw only (not pitch) for natural hand movement
+@@ -1471,6 +1474,13 @@ static FitRect ComputePresentRect(int dstW, int dstH) {
+ // zoom geometry, but is capped independently from a maximized/high-DPI window
+ // so desktop debugging cannot consume an extra full frame of CPU time.
+ static void ComputePreviewRTSize(rt::Session& s, int& outW, int& outH) {
++    if (xrbench_shm::Bridge().IsExternalViewerActive()) {
++        // Render full crisp 1920x1080 stereo (960x1080 per eye) for the out-of-process viewer
++        // instead of clamping to the hidden in-process window's small client rect.
++        outW = (int)xrbench_shm::kMaxFrameWidth;
++        outH = (int)xrbench_shm::kMaxFrameHeight;
++        return;
++    }
+     int clientW = 0, clientH = 0;
+     GetPreviewClientSize(s, 0, 0, clientW, clientH);
+     const double scale = (std::min)({
+@@ -5263,6 +5273,50 @@ static XrResult XRAPI_PTR xrWaitFrame_runtime(XrSession session, const XrFrameWa
+             inputActive = (fgPid != 0 && fgPid == GetCurrentProcessId());
+         }
+     }
++    xrbench_shm::InputPayload extInput{};
++    const bool hasExtInput = xrbench_shm::Bridge().ReadInput(extInput);
++    if (hasExtInput) {
++        inputActive = false; // External XRBench Viewer / Controller owns input cleanly without key conflicts
++        if (extInput.flags & xrbench_shm::kFlagViewerAlive) {
++            rt::g_requestedSessionFocus.store(1);
++            if (rt::g_session.hwnd && IsWindowVisible(rt::g_session.hwnd)) {
++                ShowWindowAsync(rt::g_session.hwnd, SW_HIDE);
++            }
++        }
++        if (extInput.flags & xrbench_shm::kFlagForceBothEyes) {
++            ui::g_uiState.viewMode = ui::ViewMode::BothEyes;
++            ui::g_uiState.displayLayout = ui::DisplayLayout::SideBySide;
++        }
++        if (extInput.flags & xrbench_shm::kFlagHeadOverride) {
++            rt::g_headPos.x = extInput.headX;
++            rt::g_headPos.y = extInput.headY;
++            rt::g_headPos.z = extInput.headZ;
++            rt::g_headYaw = extInput.headYaw;
++            rt::g_headPitch = extInput.headPitch;
++            rt::g_headRoll = extInput.headRoll;
++        }
++        for (int h = 0; h < 2; ++h) {
++            const auto& src = extInput.hands[h];
++            if (!src.active) continue;
++            rt::ControllerState& dst = (h == 0) ? rt::g_leftController : rt::g_rightController;
++            dst.posOffset.x = src.posX;
++            dst.posOffset.y = src.posY;
++            dst.posOffset.z = src.posZ;
++            dst.yawOffset = src.yaw;
++            dst.pitchOffset = src.pitch;
++            dst.rollOffset = src.roll;
++            dst.triggerValue = src.trigger;
++            dst.triggerPressed = (src.trigger >= 0.5f) || ((src.buttons & xrbench_shm::kBtnTrigger) != 0);
++            dst.gripValue = src.grip;
++            dst.gripPressed = (src.grip >= 0.5f) || ((src.buttons & xrbench_shm::kBtnGrip) != 0);
++            dst.menuPressed = (src.buttons & xrbench_shm::kBtnMenu) != 0;
++            dst.primaryPressed = (src.buttons & xrbench_shm::kBtnPrimary) != 0;
++            dst.secondaryPressed = (src.buttons & xrbench_shm::kBtnSecondary) != 0;
++            dst.thumbstickPressed = (src.buttons & xrbench_shm::kBtnThumbstickClick) != 0;
++            dst.thumbstick.x = src.thumbstickX;
++            dst.thumbstick.y = src.thumbstickY;
++        }
++    }
+     if (inputActive && !rt::g_automationOnly) {
+         // Shift is the sprint modifier; both it and the base speed are set from
+         // Tools > Movement Speed. GetAsyncKeyState rather than the WM_KEYDOWN
+@@ -5624,13 +5678,23 @@ static XrResult XRAPI_PTR xrWaitFrame_runtime(XrSession session, const XrFrameWa
+             ctrl.posOffset.z = ctrlCmd.posZ;
+             ctrl.yawOffset = ctrlCmd.yaw;
+             ctrl.pitchOffset = ctrlCmd.pitch;
++            if (ctrlCmd.rollSet) ctrl.rollOffset = ctrlCmd.roll;
+             if (ctrlCmd.triggerSet) {
+                 ctrl.triggerValue = ctrlCmd.trigger;
+                 ctrl.triggerPressed = (ctrlCmd.trigger >= 0.5f);
+             }
+-            if (ctrlCmd.buttonA >= 0) {
+-                ctrl.primaryPressed = (ctrlCmd.buttonA != 0);
++            if (ctrlCmd.gripSet) {
++                ctrl.gripValue = ctrlCmd.grip;
++                ctrl.gripPressed = (ctrlCmd.grip >= 0.5f);
+             }
++            if (ctrlCmd.thumbstickSet) {
++                ctrl.thumbstick.x = ctrlCmd.thumbstickX;
++                ctrl.thumbstick.y = ctrlCmd.thumbstickY;
++            }
++            if (ctrlCmd.buttonA >= 0) ctrl.primaryPressed = (ctrlCmd.buttonA != 0);
++            if (ctrlCmd.buttonB >= 0) ctrl.secondaryPressed = (ctrlCmd.buttonB != 0);
++            if (ctrlCmd.menu >= 0) ctrl.menuPressed = (ctrlCmd.menu != 0);
++            if (ctrlCmd.thumbstickClick >= 0) ctrl.thumbstickPressed = (ctrlCmd.thumbstickClick != 0);
+             mcp::WriteCommandAck("controller_pose", true);
+         }
+     }
+@@ -5731,11 +5795,16 @@ static void previewUiThreadMain(UINT initialClientW, UINT initialClientH) {
+         return;
+     }
+ 
+-    ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+-    UpdateWindow(hwnd);
+-    SetForegroundWindow(hwnd);
+-    SetWindowPos(hwnd, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+-    ui::ApplyDarkTheme(hwnd);
++    if (xrbench_shm::Bridge().IsExternalViewerActive()) {
++        ShowWindow(hwnd, SW_HIDE);
++        Log("[SimXR] External XRBench Viewer detected; keeping in-process preview window hidden.");
++    } else {
++        ShowWindow(hwnd, SW_SHOWNOACTIVATE);
++        UpdateWindow(hwnd);
++        SetForegroundWindow(hwnd);
++        SetWindowPos(hwnd, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
++        ui::ApplyDarkTheme(hwnd);
++    }
+ 
+     // The menu ApplyDarkTheme just attached eats into a client area sized without one, and
+     // WM_SIZE saves the shortfall for next launch -- 20px a run, compounding. Measuring
+@@ -6936,6 +7005,8 @@ static void consumeD3D11PreviewReadbacks(rt::Session& s) {
+         }
+ 
+         if (frame.hasProjection) {
++            const float hp[6] = { frame.headX, frame.headY, frame.headZ, frame.headYaw, frame.headPitch, frame.headRoll };
++            xrbench_shm::Bridge().PublishFrame(pixels, frame.width, frame.height, pitch, frame.frame, hp);
+             const flicker::PreviewFrameInfo previewInfo = previewInfoFromProjection(frame.proj);
+             flicker::ObservePreview(pixels, frame.width, frame.height, pitch,
+                                     frame.generation, frame.frame, &previewInfo);
+@@ -6953,7 +7024,7 @@ static void consumeD3D11PreviewReadbacks(rt::Session& s) {
+ static void queueD3D11PreviewReadback(rt::Session& s, ID3D11Texture2D* backbuffer,
+                                       uint32_t frameCount) {
+     if (!s.d3d11Context || !backbuffer) return;
+-    if (!flicker::WantsPreviewReadback() && !mcp::g_burstActive) return;
++    if (!flicker::WantsPreviewReadback() && !mcp::g_burstActive && !xrbench_shm::Bridge().IsExternalViewerActive()) return;
+ 
+     UINT selected = rt::kD3D11ReadbackFrames;
+     for (UINT offset = 0; offset < rt::kD3D11ReadbackFrames; ++offset) {
+@@ -7141,8 +7212,14 @@ static void paintPreviewComposite(rt::Session& s, rt::PreviewFrame12& f) {
+     const bool nativeProjectionCapture =
+         mcp::g_screenshotRequested &&
+         mcp::g_screenshotLayer == "projection_native";
+-    bool paintedPreview = false;
+-    HDC windowDC = nativeProjectionCapture ? nullptr : GetDC(s.hwnd);
++    const bool extViewer = xrbench_shm::Bridge().IsExternalViewerActive();
++    if (!nativeProjectionCapture) {
++        const float hp[6] = { f.headX, f.headY, f.headZ, f.headYaw, f.headPitch, f.headRoll };
++        xrbench_shm::Bridge().PublishFrame((const uint8_t*)mapped, f.rtWidth, f.rtHeight,
++                                           s.previewReadbackPitch, f.frame, hp);
++    }
++    bool paintedPreview = extViewer;
++    HDC windowDC = (nativeProjectionCapture || extViewer) ? nullptr : GetDC(s.hwnd);
+     if (windowDC) {
+         RECT cr{};
+         GetClientRect(s.hwnd, &cr);

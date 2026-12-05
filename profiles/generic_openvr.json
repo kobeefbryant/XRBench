@@ -1,0 +1,14 @@
+{
+  "name": "generic_openvr",
+  "display_name": "Generic SteamVR / OpenVR Game (SteamVR + DeskEarth)",
+  "backend": "steamvr_deskearth",
+  "injector": "none",
+  "exe_path": "${GAME_EXE}",
+  "vars": {
+    "GAME_EXE": "C:/Games/YourOpenVRGame/Game.exe"
+  },
+  "backend_options": {
+    "steamvr_dir": "${STEAMVR_DIR}",
+    "steam_config_dir": "${STEAM_CONFIG_DIR}"
+  }
+}

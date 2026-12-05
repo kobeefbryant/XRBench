@@ -1,0 +1,45 @@
+# Runtime outputs, logs, screenshots, crash dumps, and local machine baselines
+artifacts/
+baseline/
+logs/
+run/
+screenshots/
+sessions/
+*.dmp
+*.mdmp
+*.log
+*.log.*
+*.bak
+*.bak_*
+*.orig
+*.pid
+
+# Local machine overrides (keep personal install paths out of git)
+local_config.json
+profiles/*.local.json
+config/xrbench_settings.json
+config/xrbench_launcher.json
+XRBench.exe
+
+# Prebuilt third-party binaries & local tool checkouts (installed/configured locally)
+tools/
+native/build/
+native/openxr_simulator/
+native/vulkan_headers/
+
+# Python caches & packaging
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.venv/
+venv/
+build/
+dist/
+
+# IDE & OS junk
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

@@ -1,0 +1,84 @@
+{
+  "game": "Hogwarts Legacy",
+  "game_zh": "霍格沃茨之遗",
+  "process": "HogwartsLegacy.exe",
+  "uevr_cmd_file": "%APPDATA%\\UnrealVRMod\\HogwartsLegacy\\data\\xrbench_cmd.json",
+  "items": [
+    {
+      "label_zh": "切换时间：清晨 (08:00)",
+      "label_en": "Set Time: Morning (08:00)",
+      "lua": "local c=uevr.api:find_uobject('Class /Script/GameScheduler.Scheduler'); local s=c:get_objects_matching(false)[1]; s:SetCurrentTime(8,0,0,s:GetMonthOfTheYear(),s:GetDayOfTheMonth(),s:GetCalendarYear()); return '08:00'"
+    },
+    {
+      "label_zh": "切换时间：正午白天 (12:00)",
+      "label_en": "Set Time: Noon Daytime (12:00)",
+      "lua": "local c=uevr.api:find_uobject('Class /Script/GameScheduler.Scheduler'); local s=c:get_objects_matching(false)[1]; s:SetCurrentTime(12,0,0,s:GetMonthOfTheYear(),s:GetDayOfTheMonth(),s:GetCalendarYear()); return '12:00'"
+    },
+    {
+      "label_zh": "切换时间：黄昏 (18:00)",
+      "label_en": "Set Time: Sunset (18:00)",
+      "lua": "local c=uevr.api:find_uobject('Class /Script/GameScheduler.Scheduler'); local s=c:get_objects_matching(false)[1]; s:SetCurrentTime(18,0,0,s:GetMonthOfTheYear(),s:GetDayOfTheMonth(),s:GetCalendarYear()); return '18:00'"
+    },
+    {
+      "label_zh": "切换时间：午夜 (00:00)",
+      "label_en": "Set Time: Midnight (00:00)",
+      "lua": "local c=uevr.api:find_uobject('Class /Script/GameScheduler.Scheduler'); local s=c:get_objects_matching(false)[1]; s:SetCurrentTime(0,0,0,s:GetMonthOfTheYear(),s:GetDayOfTheMonth(),s:GetCalendarYear()); return '00:00'"
+    },
+    {
+      "separator": true
+    },
+    {
+      "label_zh": "锁定正午白天（12:00 并冻结时间流逝）",
+      "label_en": "Lock Daytime (12:00 + Freeze Clock)",
+      "lua": "local c=uevr.api:find_uobject('Class /Script/GameScheduler.Scheduler'); local s=c:get_objects_matching(false)[1]; s:SetCurrentTime(12,0,0,s:GetMonthOfTheYear(),s:GetDayOfTheMonth(),s:GetCalendarYear()); s:StopTime(true,'XRBenchLock'); return 'locked_12:00'"
+    },
+    {
+      "label_zh": "冻结当前时间（暂停昼夜流逝）",
+      "label_en": "Freeze Current Time (Stop Clock)",
+      "lua": "local c=uevr.api:find_uobject('Class /Script/GameScheduler.Scheduler'); local s=c:get_objects_matching(false)[1]; s:StopTime(true,'XRBenchLock'); return 'stopped'"
+    },
+    {
+      "label_zh": "解除时间锁定（恢复昼夜流逝）",
+      "label_en": "Unfreeze Clock (Resume Normal Time)",
+      "lua": "local c=uevr.api:find_uobject('Class /Script/GameScheduler.Scheduler'); local s=c:get_objects_matching(false)[1]; s:StopTime(false,'XRBenchLock'); return 'resumed'"
+    },
+    {
+      "separator": true
+    },
+    {
+      "label_zh": "开启玻璃闪烁修复 (r.LightCulling.Quality=0)",
+      "label_en": "Enable Glass Flicker Fix (LightCulling=0)",
+      "cvar_name": "r.LightCulling.Quality",
+      "cvar_value": 0
+    },
+    {
+      "label_zh": "关闭玻璃闪烁修复（对比原版闪烁 LightCulling=1）",
+      "label_en": "Disable Glass Fix (Compare Vanilla LightCulling=1)",
+      "cvar_name": "r.LightCulling.Quality",
+      "cvar_value": 1
+    },
+    {
+      "label_zh": "高帧率模式：关闭 SSR + 折射 (+45% FPS)",
+      "label_en": "High-FPS Mode: Disable SSR + Refraction",
+      "lua": "local cm=uevr.api:get_console_manager(); for _,k in ipairs({'r.SSR.Quality','r.RefractionQuality'}) do local v=cm:find_variable(k); if v then v:set_int(0) end end; return 'fps_on'"
+    },
+    {
+      "label_zh": "恢复默认 SSR + 折射画质",
+      "label_en": "Restore Default SSR + Refraction",
+      "lua": "local cm=uevr.api:get_console_manager(); local s=cm:find_variable('r.SSR.Quality'); if s then s:set_int(3) end; local r=cm:find_variable('r.RefractionQuality'); if r then r:set_int(2) end; return 'fps_off'"
+    },
+    {
+      "separator": true
+    },
+    {
+      "label_zh": "UI 栏跟随头部转动：开启 (UI_FollowView=true)",
+      "label_en": "HUD Follow Head View: ON (UI_FollowView=true)",
+      "lua": "uevr.params.vr.set_mod_value('UI_FollowView', 'true'); return 'ui_follow_on'"
+    },
+    {
+      "label_zh": "UI 栏跟随头部转动：关闭 (UI_FollowView=false)",
+      "label_en": "HUD Follow Head View: OFF (UI_FollowView=false)",
+      "lua": "uevr.params.vr.set_mod_value('UI_FollowView', 'false'); return 'ui_follow_off'"
+    }
+  ]
+}

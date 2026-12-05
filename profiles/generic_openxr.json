@@ -1,0 +1,14 @@
+{
+  "name": "generic_openxr",
+  "display_name": "Generic Native OpenXR Game (OpenXR-Simulator)",
+  "backend": "openxr_sim",
+  "injector": "none",
+  "exe_path": "${GAME_EXE}",
+  "vars": {
+    "GAME_EXE": "C:/Games/YourOpenXRGame/Game.exe"
+  },
+  "backend_options": {
+    "openxr_sim_dir": "${OPENXR_SIM_DIR}",
+    "headset_profile": "Quest 3"
+  }
+}

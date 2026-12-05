@@ -1,0 +1,29 @@
+{
+  "name": "lone_echo_2",
+  "display_name": "Lone Echo II (SteamVR + DeskEarth + Revive)",
+  "backend": "steamvr_deskearth",
+  "injector": "revive",
+  "process_name": "loneecho2.exe",
+  "exe_path": "${LE2_DIR}/bin/win10/loneecho2.exe",
+  "working_dir": "${LE2_DIR}/bin/win10",
+  "vars": {
+    "LE2_DIR": "C:/Games/LoneEcho2"
+  },
+  "backend_options": {
+    "steamvr_dir": "${STEAMVR_DIR}",
+    "steam_config_dir": "${STEAM_CONFIG_DIR}"
+  },
+  "injector_options": {
+    "action_manifest": "${REPO_ROOT}/tools/Revive-3.2.0/Input/action_manifest.json",
+    "dlls": [
+      "${REPO_ROOT}/tools/Revive-3.2.0/LibRevive64.dll",
+      "${REPO_ROOT}/tools/Revive-gammon/GammonRevive64.dll",
+      "${REPO_ROOT}/tools/ovrhook/build/Release/ovrhook.dll"
+    ]
+  },
+  "log_sources": {
+    "ovrhook": "${REPO_ROOT}/run/ovrhook.log",
+    "bridge_log": "${REPO_ROOT}/tools/DesktopEarthVR/logs/bridge.log"
+  },
+  "notes": "Override LE2_DIR in local_config.json or profiles/lone_echo_2.local.json. Legacy full menu-automation script remains available at scripts/le2_agent.py."
+}
